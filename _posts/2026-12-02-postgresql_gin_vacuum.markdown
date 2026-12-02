@@ -1,11 +1,13 @@
 ---
 layout: post
 title:  "PostgreSQL 19 GIN VACUUM: When the Index Outgrows the Cache"
-date:   2026-12-04 00:00:00 -0600
+date:   2026-12-02 00:00:00 -0600
 tags: PostgreSQL postgres gin vacuum indexing performance benchmarking
 comments: true
 categories: postgres
 ---
+
+_Also posted in [Microsoft Blog for PostgreSQL](https://techcommunity.microsoft.com/blog/ADforPostgreSQL/postgresql-19-gin-vacuum-when-the-index-outgrows-the-cache/4575283)_
 
 ## Trying Out GIN VACUUM in PostgreSQL 19
 
@@ -31,7 +33,7 @@ PostgreSQL 19's streaming-read change makes that walk an interesting upgrade can
 
 That gave the experiment a specific question: **does the PG18-to-PG19 difference change when the GIN index outgrows `shared_buffers`?**
 
-## Keep the Comparison About Index Cleanup
+## Environment Setup
 
 I used three independent PG18/PG19 pairs on matched Azure Database for PostgreSQL Flexible Server deployments.  Each database had a dedicated runner, and the six cases at each size ran concurrently on their separate deployments.
 
@@ -127,7 +129,7 @@ One important caveat: a PostgreSQL buffer read means the page wasn't already in 
 
 Still, the large cases clearly exercised a different buffer-read regime from the small ones.
 
-## Look at the Repeats, Too
+## Ensuring Consistency Across Repeats
 
 The larger-index server times were:
 
@@ -156,9 +158,9 @@ The settings also affect the comparison.  Read concurrency, vacuum buffer usage,
 
 Based on these results, **the new GIN cleanup read path is most worth evaluating when your current cleanup spends meaningful time reading index pages into PostgreSQL's buffers.**
 
-## What I Would Check Before an Upgrade
+## Pre-Upgrade Checks
 
-Start with the indexes themselves:
+If you are considering an upgrade to PG19, be sure to check similar behaviors in your environment(s) -- capture before/after snapshots to consider the gains of moving to PG19.  Start with the indexes themselves:
 
 ```sql
 SHOW shared_buffers;
