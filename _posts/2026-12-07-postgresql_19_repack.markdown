@@ -1,13 +1,17 @@
 ---
 layout: post
-title:  "Postgres 19: RIP VACUUM FULL, Long Live REPACK"
+title:  "Postgres 19: RIP VACUUM FULL, Long Live REPACK (CONCURRENTLY)"
 date:   2026-12-07 00:00:00 -0600
 tags: PostgreSQL postgres repack bloat maintenance locking benchmarking
 comments: true
 categories: postgres
 ---
 
-## Trying Out REPACK in PostgreSQL 19
+_Also posted in [Microsoft Blog for PostgreSQL](https://techcommunity.microsoft.com/blog/ADforPostgreSQL/postgres-19-rip-vacuum-full-long-live-repack-concurrently/4575274)_
+
+![VACUUM FULL has frustrated many for too long. REPACK (CONCURRENTLY) fixes this problem](https://raw.githubusercontent.com/richyen/richyen.github.io/refs/heads/gh-pages/img/rip-vacuum-full-banner-final.png)
+
+## The Highly-Anticipated Feature
 
 One of the most exciting additions to PostgreSQL 19 is [REPACK](https://www.postgresql.org/docs/19/sql-repack.html).  It's a way to reclaim space from a bloated table, with a concurrent option that keeps ordinary reads and writes running during most of the operation -- much less diruptive than `VACUUM FULL`!  One question that lingered was whether the performance was going to be similar to the old `pg_repack` extension, and how the `CONCURRENTLY` option affected performance.  I had a hunch, but I figured I should try it out to be sure.
 
