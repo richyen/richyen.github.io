@@ -33,9 +33,11 @@ Here's what I found: clients were back in **22-31 seconds**, and latency took **
   - wait events from `pg_stat_activity` every second,
   - the platform's own record of when the failover started and finished.
 
-Before each failover, I let the workload run until the 2 GiB section was fully cached and latency had been steady for 10 minutes.  I then recorded 15 more minutes of steady latency as a baseline and triggered the failover.
+Before running any failovers, I measured a **baseline**: I warmed up a 2 GiB section with the same workload, waited for latency to hold steady, and recorded its 95th-percentile (p95) latency for 15 minutes.  The baseline was 1.61 ms for Run A and 1.58 ms for Run B.
 
-I counted the server as "recovered" at the start of the first **five minutes in a row** where 95th-percentile (p95) latency was within 10% of the baseline, with at least 98% of lookups succeeding.
+For each failover run, I let the workload run until its 2 GiB section was fully cached and latency had been steady for 10 minutes, recorded 15 more minutes of steady latency, and then triggered the failover.
+
+I counted the server as "recovered" at the start of the first **five minutes in a row** where p95 latency was within 10% of the baseline, with at least 98% of lookups succeeding.
 
 I ran this test twice.  The results are labeled Run A and Run B.
 
@@ -115,25 +117,29 @@ The `pg_prewarm` extension can load pages into `shared_buffers` ahead of time, w
 
 I didn't test prewarming here, so I don't have numbers for it.  The math above can help you decide whether it's worth trying.
 
-## A Surprise: Where the Server Lands Matters
+## A Surprise: The Same Server Ran at Two Different Speeds
 
-I originally planned a bigger test: 18 runs comparing a planned failover, a resize from 4 to 8 vCPUs and a control run with no event, each with a small (256 MiB) and a large (2 GiB) hot section.  Before each run, the server's steady latency had to be within 10% of a separately measured baseline.  That check makes sure a "recovery" is real.
+I originally planned a bigger test: 18 runs comparing a planned failover, a resize from 4 to 8 vCPUs and a control run with no event, each with a small (256 MiB) and a large (2 GiB) hot section.
 
-That check is where things got interesting:
+For each server size and hot-section size, I first measured a baseline the same way as above: warm up the cache, then record p95 latency for 15 minutes with nothing else going on.  Each test run then had to pass a check before I triggered its event: once its cache was warm, its p95 latency had to be within 10% of the matching baseline.  Recovery is measured as "back within 10% of the baseline," so a run that starts out far from the baseline can't give a meaningful recovery time.
 
-![Steady p95 for every warm-up, baseline and test run across the project: points gather around 1.42-1.49 ms or around 1.56-1.62 ms, on both server sizes.](https://raw.githubusercontent.com/richyen/richyen.github.io/refs/heads/gh-pages/img/pg-placement-latency-bands.png)
+Many runs failed that check, and most of them failed because they were *faster* than their baseline.
 
-With the same workload, the same data and the same lookup rate, steady p95 gathered into two groups: about **1.42-1.49 ms** and about **1.56-1.62 ms**, with a couple of points in between.  As far as I could tell, the server stayed in the same group until a resize or failover moved it.  This happened at both 4 and 8 vCPUs.
+![Steady p95 for every warmed-up run across the project: points gather around 1.42-1.49 ms or around 1.56-1.62 ms, on both server sizes.](https://raw.githubusercontent.com/richyen/richyen.github.io/refs/heads/gh-pages/img/pg-placement-latency-bands.png)
 
-The two groups are about 10% apart, which is the same size as my check.  So whenever a run started in a different group from its baseline, it failed the check, even though nothing was wrong with it.  Of the 11 test runs that started, 6 were thrown out for this reason.
+Each point on this chart is the steady p95 latency of one warmed-up run.  The workload, the data and the lookup rate were the same every time.  Even so, the points fall into two groups: a faster group around **1.42-1.49 ms** and a slower group around **1.56-1.62 ms**, with a couple of points in between.  This happened at both 4 and 8 vCPUs.
 
-I chose to keep the 10% limit as it was.  Loosening it after the fact would have let this server-to-server difference show up as a fake warm-up effect.
+The server stayed in the same group until a resize or failover, and then it sometimes switched.  In a managed service, a resize or failover usually moves your database onto a different machine.  I couldn't see which machine my database was running on, so I can't confirm that's the cause.  The timing does line up with it.
 
-I don't know what causes the two groups, and I'm not going to guess.  The practical lesson goes beyond this test:
+Here's an example of how this threw off a run.  In one round, all four baselines came out in the slower group, around 1.58-1.61 ms.  A failover then moved the server into the faster group.  The next control run warmed up to 1.42 ms, about 12% faster than its 1.61 ms baseline, so it failed the check.  Of the 11 test runs that started, 6 were thrown out this way.
 
-> **When you compare latency before and after a resize or failover, a change of up to 10% can come from where the server landed.**
+I kept the 10% limit as it was.  Loosening it after seeing the results could have let a machine-to-machine difference look like a warm-up effect.
 
-Measure your baseline after the move, or compare against several moves.
+The practical lesson goes beyond this test:
+
+> **When you compare latency before and after a resize or failover, a difference of up to 10% may come from the move itself.**
+
+If you need a before-and-after comparison, measure your baseline after the move, or repeat the move a few times to see how much latency varies.
 
 Between this effect and some problems with my test tooling, I ended up with two good runs, both of the same kind.  That's enough to show what one planned failover looks like under one workload.  I can't say anything yet about resizes, smaller hot sets, or how often recovery would take 15 or 30 minutes.  These results also don't predict what happens in an unplanned failover.
 
